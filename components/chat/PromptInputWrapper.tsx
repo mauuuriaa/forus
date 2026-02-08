@@ -1,0 +1,286 @@
+'use client';
+
+import { Dispatch, SetStateAction, FormEvent, useCallback, useRef, useState } from 'react';
+import { FileUIPart } from 'ai';
+import { ArrowUp } from 'lucide-react';
+import {
+  PromptInput,
+  PromptInputAttachments,
+  PromptInputAttachment,
+  PromptInputActionMenu,
+  PromptInputActionMenuContent,
+  PromptInputActionMenuTrigger,
+  PromptInputActionAddAttachments,
+  PromptInputTextarea,
+  PromptInputSubmit,
+  PromptInputMessage,
+  usePromptInputAttachments,
+} from '@/components/ai-elements/prompt-input';
+import { isTextExtractable } from '@/lib/utils';
+
+const AttachmentsSection = () => {
+  const attachments = usePromptInputAttachments();
+
+  if (attachments.files.length === 0) return null;
+
+  return (
+    <PromptInputAttachments>
+      {(attachment) => <PromptInputAttachment data={attachment} />}
+    </PromptInputAttachments>
+  );
+};
+
+const SubmitButton = ({
+  status,
+  input,
+  isLocked,
+  onStop,
+}: {
+  status: string;
+  input: string;
+  isLocked: boolean;
+  onStop?: () => void;
+}) => {
+  const attachments = usePromptInputAttachments();
+  const canSend = status === 'ready' && (input.trim().length > 0 || attachments.files.length > 0);
+  const isStoppable = isLocked || status === 'submitted' || status === 'streaming';
+
+  return (
+    <button
+      type={isStoppable ? 'button' : 'submit'}
+      disabled={!isStoppable && !canSend}
+      onClick={(e) => {
+        if (isStoppable && onStop) {
+          e.preventDefault();
+          onStop();
+        }
+      }}
+      className={`p-2 rounded-full transition-colors ${
+        !isStoppable && !canSend
+          ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+          : 'bg-blue-600 hover:bg-blue-700 text-white'
+      }`}
+    >
+      <ArrowUp className="w-5 h-5" />
+    </button>
+  );
+};
+
+const ensureConversationCreated = async (
+  authUser: { id: string; username: string } | null,
+  conversationId: string | null,
+  setConversationsList: Dispatch<SetStateAction<any[]>>,
+  setConversationId: Dispatch<SetStateAction<string | null>>,
+  signal?: AbortSignal
+) => {
+  if (!authUser || (conversationId && !String(conversationId).startsWith('local-'))) {
+    return conversationId;
+  }
+
+  try {
+    const resp = await fetch('/api/conversations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        userId: authUser.id,
+        title: `Conversation ${new Date().toLocaleString()}`,
+      }),
+    });
+
+    const json = await resp.json();
+    if (json?.success && json.conversation) {
+      setConversationsList((prev) => {
+        const withoutLocal = prev.filter((conv) => !String(conv.id).startsWith('local-'));
+        return [json.conversation, ...withoutLocal];
+      });
+      setConversationId(json.conversation.id);
+      localStorage.setItem('activeConversationId', json.conversation.id);
+      return json.conversation.id;
+    }
+  } catch (error) {
+    console.error('Failed to create conversation before sending message', error);
+  }
+
+  return conversationId;
+};
+
+type PromptInputWrapperProps = {
+  input: string;
+  setInput: Dispatch<SetStateAction<string>>;
+  status: string;
+  authUser: { id: string; username: string } | null;
+  conversationId: string | null;
+  setConversationId: Dispatch<SetStateAction<string | null>>;
+  setConversationsList: Dispatch<SetStateAction<any[]>>;
+  setMessages: (messages: any[]) => void;
+  sendMessage: (payload: any, options?: any) => void;
+  stop: () => void;
+  className?: string;
+  selectedPromptId?: string | null;
+  documentContent?: string;
+  prepareSend?: () => Promise<string | null> | string | null;
+  onUserMessageQueued?: (message: any) => void;
+};
+
+export const PromptInputWrapper = ({
+  input,
+  setInput,
+  status,
+  authUser,
+  conversationId,
+  setConversationId,
+  setConversationsList,
+  setMessages,
+  sendMessage,
+  stop,
+  className,
+  selectedPromptId,
+  documentContent,
+  prepareSend,
+  onUserMessageQueued,
+}: PromptInputWrapperProps) => {
+  const submitLockRef = useRef(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const cancelRequestedRef = useRef(false);
+  const preSendAbortRef = useRef<AbortController | null>(null);
+
+  const handleStop = useCallback(() => {
+    cancelRequestedRef.current = true;
+    try {
+      preSendAbortRef.current?.abort();
+    } catch {}
+    preSendAbortRef.current = null;
+
+    try {
+      stop();
+    } catch {}
+
+    submitLockRef.current = false;
+    setIsSubmitting(false);
+  }, [stop]);
+
+  const handleSubmit = async (
+    message: PromptInputMessage,
+    event: FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+
+    if (status !== 'ready') return;
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
+    setIsSubmitting(true);
+    cancelRequestedRef.current = false;
+
+    const abort = new AbortController();
+    preSendAbortRef.current = abort;
+
+    try {
+      const preparedFiles: FileUIPart[] = Array.isArray(message.files)
+        ? (message.files as FileUIPart[])
+        : [];
+      const trimmedText = (message.text || '').trim();
+
+      const hasPayload = Boolean(trimmedText) || preparedFiles.length > 0;
+      if (!hasPayload) return;
+
+      void preparedFiles.map((f) => (f?.mediaType ? isTextExtractable(f.mediaType) : false));
+
+      const baseConversationId = prepareSend ? await prepareSend() : conversationId;
+      if (baseConversationId === null) return;
+
+      const clientMessageId =
+        (typeof crypto !== 'undefined' && (crypto as any).randomUUID)
+          ? (crypto as any).randomUUID()
+          : String(Date.now());
+
+      if (onUserMessageQueued) {
+        const parts: any[] = [];
+        if (trimmedText) parts.push({ type: 'text', text: trimmedText });
+        for (const f of preparedFiles) {
+          parts.push({
+            type: 'file',
+            id: (f as any)?.id,
+            filename: (f as any)?.filename,
+            url: (f as any)?.url,
+            mediaType: (f as any)?.mediaType,
+          });
+        }
+        onUserMessageQueued({
+          id: clientMessageId,
+          role: 'user',
+          parts,
+          metadata: {},
+        });
+      }
+
+      const ensuredConversationId = await ensureConversationCreated(
+        authUser,
+        baseConversationId,
+        setConversationsList,
+        setConversationId,
+        abort.signal
+      );
+
+      if (cancelRequestedRef.current || abort.signal.aborted) return;
+
+      sendMessage(
+        {
+          id: clientMessageId,
+          text: trimmedText,
+          files: preparedFiles,
+        } as any,
+        {
+          body: {
+            selectedPromptId,
+            documentContent: documentContent || undefined,
+            ...(ensuredConversationId ? { conversationId: ensuredConversationId } : {}),
+          },
+        }
+      );
+
+      setInput('');
+    } finally {
+      preSendAbortRef.current = null;
+      setIsSubmitting(false);
+      submitLockRef.current = false;
+    }
+  };
+
+  return (
+    <div className={className}>
+      <PromptInput
+        onSubmit={handleSubmit}
+        className="border border-gray-300 rounded-full bg-white shadow-sm px-4 py-2 flex items-center gap-2"
+        multiple
+        globalDrop
+      >
+        {/* Attachments*/}
+        <AttachmentsSection />
+
+        {/* Input Area*/}
+        <div className="flex items-center flex-1 relative">
+          <PromptInputTextarea
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="Задайте ваш вопрос..."
+            className="flex-1 resize-none border-0 focus:outline-none focus:ring-0 bg-transparent text-sm"
+            rows={1}
+          />
+
+          {/* Actions*/}
+          <div className="flex items-center gap-2">
+            <PromptInputActionMenu>
+              <PromptInputActionMenuTrigger />
+              <PromptInputActionMenuContent>
+                <PromptInputActionAddAttachments />
+              </PromptInputActionMenuContent>
+            </PromptInputActionMenu>
+
+            <SubmitButton status={status} input={input} isLocked={isSubmitting} onStop={handleStop} />
+          </div>
+        </div>
+      </PromptInput>
+    </div>
+  );
+};

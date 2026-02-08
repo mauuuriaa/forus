@@ -1,0 +1,136 @@
+/* Дополнительные стили для обновленного дизайна */
+
+/* Скрыть скроллбары, но сохранить прокрутку */
+.hide-scrollbar::-webkit-scrollbar {
+display: none;
+}
+
+.hide-scrollbar {
+-ms-overflow-style: none;
+scrollbar-width: none;
+}
+
+/* Стили для карточек файлов */
+.file-card {
+transition: all 0.2s ease-in-out;
+}
+
+.file-card:hover {
+transform: translateY(-2px);
+box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+/* Стили для кнопок */
+.btn-primary {
+background-color: #125393;
+color: white;
+font-weight: 500;
+padding: 0.5rem 1rem;
+border-radius: 0.5rem;
+transition: background-color 0.2s;
+}
+
+.btn-primary:hover {
+background-color: #0f4580;
+}
+
+.btn-secondary {
+background-color: white;
+color: #374151;
+font-weight: 500;
+padding: 0.5rem 1rem;
+border-radius: 0.5rem;
+border: 1px solid #d1d5db;
+transition: background-color 0.2s;
+}
+
+.btn-secondary:hover {
+background-color: #f9fafb;
+}
+
+/* Стили для полей ввода */
+.input-field {
+width: 100%;
+padding: 0.75rem 1rem;
+border: 1px solid #d1d5db;
+border-radius: 0.5rem;
+outline: none;
+transition: all 0.2s;
+}
+
+.input-field:focus {
+border-color: #125393;
+box-shadow: 0 0 0 3px rgba(18, 83, 147, 0.1);
+}
+
+/* Анимации */
+@keyframes slideIn {
+from {
+opacity: 0;
+transform: translateY(10px);
+}
+to {
+opacity: 1;
+transform: translateY(0);
+}
+}
+
+.animate-slide-in {
+animation: slideIn 0.3s ease-out;
+}
+
+/* Стили для сообщений в чате */
+.message-bubble {
+border-radius: 1rem;
+padding: 0.75rem 1rem;
+max-width: 42rem;
+}
+
+.message-user {
+background-color: #dbeafe;
+margin-left: auto;
+}
+
+.message-assistant {
+background-color: #f3f4f6;
+}
+
+/* Стили для textarea с автоматическим ростом */
+textarea.auto-resize {
+resize: none;
+overflow: hidden;
+}
+
+/* Трехколоночная структура */
+.main-layout {
+display: flex;
+height: 100vh;
+background-color: #f0f4f8;
+}
+
+/* Разделители между колонками */
+.column-divider {
+width: 1px;
+background-color: #e5e7eb;
+margin: 0 12px;
+}
+
+/* Стили для активных элементов */
+.active-chat {
+background-color: #125393;
+color: white;
+}
+
+.active-chat:hover {
+background-color: #0f4580;
+}
+
+/* Стили для кнопок с акцентным цветом */
+.accent-button {
+background-color: #125393;
+color: white;
+}
+
+.accent-button:hover {
+background-color: #0f4580;
+}
